@@ -22,6 +22,11 @@ checked on cold-start 72h slices of it; the final window is 72 forward hours):
   cash actually available; the remainder is picked up on later bars.
 
 Deterministic: no clock, no randomness, no network, no environment reads.
+
+Robustness notes: missing or degenerate inputs (a flat 24h window with zero
+variance, a zero reference close, or a symbol seen in targets before any bar
+arrives) degrade to "hold cash for that symbol" rather than raising, so a
+single malformed bar can never abort the whole batch reply.
 """
 
 import math
@@ -71,15 +76,16 @@ class Bot:
         var = sum((c - mean) ** 2 for c in window) / WINDOW
         sd = math.sqrt(var)
         z = (closes[-1] - mean) / sd if sd > 0 else 0.0
-        if self.in_dip[sym]:
+        if self.in_dip.get(sym, False):
             if z > Z_EXIT:
                 self.in_dip[sym] = False
         elif z < Z_ENTER:
             self.in_dip[sym] = True
-        if self.in_dip[sym]:
+        if self.in_dip.get(sym, False):
             return WEIGHT
-        momentum = closes[-1] / closes[-WINDOW] - 1.0
-        if self.ema_fast[sym] > self.ema_slow[sym] and momentum > TREND_MOM:
+        reference = closes[-WINDOW]
+        momentum = closes[-1] / reference - 1.0 if reference > 0 else 0.0
+        if self.ema_fast.get(sym, 0.0) > self.ema_slow.get(sym, 0.0) and momentum > TREND_MOM:
             return WEIGHT
         return 0.0
 
